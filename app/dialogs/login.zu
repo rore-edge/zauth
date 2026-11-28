@@ -1,0 +1,89 @@
+import zug { * }
+import ..store
+
+class LoginDialog < StatefulWidget {
+  var close
+
+  @new(close) {
+    self.close = close
+  }
+
+  create_state() {
+    return LoginDialogState()
+  }
+}
+
+class LoginDialogState < State {
+  var password
+  var error
+
+  init_state() {
+    self.password = TextController('')
+  }
+
+  dispose() {
+    self.password.dispose()
+  }
+
+  login() {
+    if !store.instance.authorize(self.password.text()) {
+      self.set_state(@{
+        self.error = 'Invalid Password'
+      })
+      return
+    }
+
+    self.widget.close(true)
+  }
+
+  build(context) {
+    var close = self.widget.close
+
+    var buttons = Row(
+      [
+        Spacer(),
+        Button('Cancel', {
+          role: ButtonRole.CANCEL,
+          on_pressed: @{
+            close()
+          },
+        }),
+        Button('Login', { role: ButtonRole.PRIMARY, on_pressed: self.login }),
+      ],
+      { spacing: 8 },
+    )
+
+    return Box({
+      width: 280,
+      padding: EdgeInsets.all(20),
+      child: Column(
+        [
+          Text('Login', {
+            style: TextStyle({ size: 18, weight: FontWeight.SEMIBOLD }),
+            align: TextAlign.CENTER,
+          }),
+          Box({ height: 8 }),
+          self.error
+              ? Padding(
+                  EdgeInsets.only({ bottom: 8 }),
+                  Text(self.error, {
+                    style: TextStyle({ color: Color.RED }),
+                    align: TextAlign.CENTER,
+                  }),
+                )
+              : Center(),
+          TextField({
+            placeholder: 'Password',
+            controller: self.password,
+            autofocus: true,
+            obscure: true,
+            on_submitted: self.login,
+          }),
+          Box({ height: 12 }),
+          buttons,
+        ],
+        { spacing: 6, align_items: AlignItems.STRETCH },
+      ),
+    })
+  }
+}

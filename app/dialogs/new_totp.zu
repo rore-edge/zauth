@@ -1,0 +1,105 @@
+import zug { * }
+import ..store
+
+class NewTOTPDialog < StatefulWidget {
+  var close
+
+  @new(close) {
+    self.close = close
+  }
+
+  create_state() {
+    return NewTOTPDialogState()
+  }
+}
+
+class NewTOTPDialogState < State {
+  var secret
+  var title
+  var error
+
+  init_state() {
+    self.secret = TextController('')
+    self.title = TextController('')
+  }
+
+  dispose() {
+    self.secret.dispose()
+    self.title.dispose()
+  }
+
+  build(context) {
+    var close = self.widget.close
+
+    var buttons = Row(
+      [
+        Spacer(),
+        Button('Cancel', {
+          role: ButtonRole.CANCEL,
+          on_pressed: @{
+            close()
+          },
+        }),
+        Button('Save', {
+          role: ButtonRole.PRIMARY,
+          on_pressed: @{
+            var secret = self.secret.text().trim()
+            var title = self.title.text().trim()
+
+            if secret.is_empty() {
+              self.set_state(@{
+                self.error = 'Invalid TOTP Secret'
+              })
+              return
+            }
+
+            if store.instance.save(secret, title.is_empty() ? nil : title) {
+              close(true)
+            } else {
+              self.set_state(@{
+                self.error = 'Failed to add new TOTP'
+              })
+            }
+          },
+        }),
+      ],
+      { spacing: 8 },
+    )
+
+    return Box({
+      width: 280,
+      padding: EdgeInsets.all(20),
+      child: Column(
+        [
+          Text('New TOTP', {
+            style: TextStyle({ size: 18, weight: FontWeight.SEMIBOLD }),
+            align: TextAlign.CENTER,
+          }),
+          Box({ height: 8 }),
+          self.error
+              ? Padding(
+                  EdgeInsets.only({ bottom: 8 }),
+                  Text(self.error, {
+                    style: TextStyle({ color: Color.RED }),
+                    align: TextAlign.CENTER,
+                  }),
+                )
+              : Center(),
+          TextField({
+            placeholder: 'Secret',
+            controller: self.secret,
+            autofocus: true,
+          }),
+          TextField({
+            placeholder: 'Title',
+            controller: self.title,
+            autofocus: false,
+          }),
+          Box({ height: 12 }),
+          buttons,
+        ],
+        { spacing: 6, align_items: AlignItems.STRETCH },
+      ),
+    })
+  }
+}

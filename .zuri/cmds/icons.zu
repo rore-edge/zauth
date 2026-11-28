@@ -1,0 +1,274 @@
+/**
+ * @command icons
+ * @description Renders assets/zauth.svg into the app icons for macOS,
+ *    Windows and Linux.
+ *
+ * Bitmaps of 32 pixels and below are drawn from assets/zauth-small.svg
+ * instead, which keeps the key legible at those sizes.
+ *
+ * Chrome or Chromium draws the SVGs, so one of them has to be installed.
+ * Name its executable with --chrome when it isn't found on its own. The
+ * .icns is put together by iconutil, so it's only written on macOS.
+ *
+ *   zuri icons
+ */
+
+import args
+import os
+import struct
+import imagine { Image }
+
+# The macOS art sits on Apple's 1024 point grid, which leaves 100 points
+# around the squircle for its shadow. Windows and Linux draw no margin of
+# their own, so their view is cropped until the squircle fills seven
+# eighths of the canvas.
+const MAC_VIEW = 'viewBox="0 0 1024 1024"'
+const SQUARE_VIEW = 'viewBox="41 41 942 942"'
+
+const SMALL_SIDE = 32
+const MAC_SIZES = [16, 32, 128, 256, 512]
+const WINDOWS_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+const LINUX_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512]
+
+const CHROME_PATHS = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+]
+const CHROME_NAMES = [
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'chrome',
+]
+
+def parser() {
+  var p = args.Parser('icons', false)
+
+  p.description = 'Renders assets/zauth.svg into the app icons for macOS, Windows and Linux.'
+  p.add_option(
+    'chrome',
+    'The Chrome or Chromium executable that draws the SVGs',
+    { type: args.STRING },
+  )
+
+  return p
+}
+
+def project_root() {
+  var dir = os.cwd()
+
+  while true {
+    if file(os.join_paths(dir, 'project.toml')).exists() {
+      return dir
+    }
+
+    var up = os.dir_name(dir)
+    if up == dir {
+      raise Error('there is no project.toml here or above')
+    }
+
+    dir = up
+  }
+}
+
+def find_chrome(given) {
+  if given != nil {
+    return given
+  }
+
+  for path in CHROME_PATHS {
+    if file(path).exists() {
+      return path
+    }
+  }
+
+  for name in CHROME_NAMES {
+    var found = os.which(name)
+    if found != nil {
+      return found
+    }
+  }
+
+  raise Error(
+    'Chrome or Chromium is needed to draw the icon; name it with --chrome',
+  )
+}
+
+def render(chrome: string, svg: string, png: string, profile: string) {
+  var url = os.platform == 'windows'
+      ? 'file:///' + svg.replace('\\', '/', false)
+      : 'file://' + svg
+
+  var status = os
+      .spawn(
+        chrome,
+        [
+          '--headless=new',
+          '--disable-gpu',
+          '--hide-scrollbars',
+          '--user-data-dir=${profile}',
+          '--force-device-scale-factor=1',
+          '--default-background-color=00000000',
+          '--window-size=1024,1024',
+          '--screenshot=${png}',
+          url,
+        ],
+        { stdout: 'null', stderr: 'null' },
+      )
+      .wait()
+
+  if status != 0 or !file(png).exists() {
+    raise Error('${chrome} could not draw ${svg}')
+  }
+
+  # Resizing straight alpha bleeds the colour of transparent pixels into
+  # the edges, so the master is resized premultiplied.
+  return Image.open(png).premultiply()
+}
+
+/**
+ * Renders an SVG as drawn for macOS, and cropped for Windows and Linux.
+ * The cropped SVG is written to square_svg on the way.
+ *
+ * @returns dict: `{ mac, square }`, both premultiplied 1024 pixel masters.
+ */
+def render_both(chrome: string, svg: string, square_svg: string, work: string) {
+  var art = file(svg).read()
+  if art.index_of(MAC_VIEW) < 0 {
+    raise Error('${svg} has no ${MAC_VIEW} to crop for Windows and Linux')
+  }
+
+  os.create_dir(os.dir_name(square_svg))
+  file(square_svg, 'w').write(art.replace(MAC_VIEW, SQUARE_VIEW, false))
+
+  var name = os.base_name(svg).replace('.svg', '', false)
+  var profile = os.join_paths(work, 'chrome')
+
+  return {
+    mac: render(chrome, svg, os.join_paths(work, '${name}-mac.png'), profile),
+    square: render(
+      chrome,
+      square_svg,
+      os.join_paths(work, '${name}-square.png'),
+      profile,
+    ),
+  }
+}
+
+def save(image: Image, path: string) {
+  os.create_dir(os.dir_name(path))
+  image.save(path)
+}
+
+# An ICO holding each size as a PNG, which Windows reads at every size.
+def ico(images: list) {
+  var count = images.length()
+  var data = struct.pack('v3', 0, 1, count)
+  var payload = bytes(0)
+  var offset = 6 + 16 * count
+
+  for image in images {
+    var png = image.to_png()
+    var side = image.size().width
+    var stored = side >= 256 ? 0 : side
+
+    data.extend(
+      struct.pack('C4v2V2', stored, stored, 0, 0, 1, 32, png.length(), offset),
+    )
+    payload.extend(png)
+    offset += png.length()
+  }
+
+  data.extend(payload)
+  return data
+}
+
+def mac_icon(icon: function, work: string, out: string) {
+  var iconutil = os.which('iconutil')
+  if iconutil == nil {
+    echo 'skipped ${out}: iconutil is only on macOS'
+    return
+  }
+
+  var iconset = os.join_paths(work, 'zauth.iconset')
+  for side in MAC_SIZES {
+    save(icon('mac', side), os.join_paths(iconset, 'icon_${side}x${side}.png'))
+    save(
+      icon('mac', side * 2),
+      os.join_paths(iconset, 'icon_${side}x${side}@2x.png'),
+    )
+  }
+
+  var status = os
+      .spawn(
+        iconutil,
+        ['-c', 'icns', '-o', out, iconset],
+        { stdout: 'null', stderr: 'null' },
+      )
+      .wait()
+
+  if status != 0 {
+    raise Error('iconutil could not build ${out}')
+  }
+
+  echo 'wrote ${out}'
+}
+
+def main() {
+  var options = parser().parse().options
+  var chrome = find_chrome(options.get('chrome', nil))
+
+  var root = project_root()
+  var assets = os.join_paths(root, 'assets')
+  var linux = os.join_paths(assets, 'linux', 'hicolor')
+  var work = os.join_paths(root, 'tmp', 'icons')
+
+  if os.is_dir(work) {
+    os.remove_dir(work, true)
+  }
+  os.create_dir(work)
+
+  var scalable = os.join_paths(linux, 'scalable', 'apps', 'zauth.svg')
+  var large = render_both(
+    chrome,
+    os.join_paths(assets, 'zauth.svg'),
+    scalable,
+    work,
+  )
+  var small = render_both(
+    chrome,
+    os.join_paths(assets, 'zauth-small.svg'),
+    os.join_paths(work, 'zauth-small-square.svg'),
+    work,
+  )
+  echo 'wrote ${scalable}'
+
+  var icon = @(crop: string, side: number) {
+    var drawing = side <= SMALL_SIDE ? small : large
+    return drawing[crop].resize(side, side).unpremultiply()
+  }
+
+  mac_icon(icon, work, os.join_paths(assets, 'zauth.icns'))
+
+  var ico_path = os.join_paths(assets, 'zauth.ico')
+  file(
+    ico_path,
+    'wb',
+  ).write(ico(WINDOWS_SIZES.map(@(side) => icon('square', side))))
+  echo 'wrote ${ico_path}'
+
+  for side in LINUX_SIZES {
+    save(
+      icon('square', side),
+      os.join_paths(linux, '${side}x${side}', 'apps', 'zauth.png'),
+    )
+  }
+  echo 'wrote ${linux}'
+
+  os.remove_dir(work, true)
+}
+
+main()

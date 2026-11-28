@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="41 41 942 942">
+  <title>zAuth</title>
+  <defs>
+    <!-- The squircle of the macOS icon grid: 824 points square at 100, 100. -->
+    <path id="body" d="M396.64 100H627.36c103.833 0 155.749 0 195.409 20.208a185.4 185.4 0 0 1 81.023 81.023c20.208 39.66 20.208 91.576 20.208 195.409V627.36c0 103.833 0 155.749-20.208 195.409a185.4 185.4 0 0 1-81.023 81.023c-39.66 20.208-91.576 20.208-195.409 20.208H396.64c-103.833 0-155.749 0-195.409-20.208a185.4 185.4 0 0 1-81.023-81.023C100 783.109 100 731.193 100 627.36V396.64c0-103.833 0-155.749 20.208-195.409a185.4 185.4 0 0 1 81.023-81.023C240.891 100 292.807 100 396.64 100Z"/>
+
+    <!-- The key, drawn around the centre of its bow. The bow is a code's
+         countdown with a quarter of it gone, running clockwise from 12
+         o'clock as the timer in the app does. The shaft and teeth leave
+         it at 135 degrees. -->
+    <path id="key" d="M165 0A165 165 0 1 1 0 -165M-116.673 116.673L-367.696 367.696L-286.379 449.013M-279.307 279.307L-219.203 339.411"/>
+
+    <clipPath id="inside">
+      <use xlink:href="#body"/>
+    </clipPath>
+
+    <linearGradient id="background" x1="250" y1="100" x2="774" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A3BD8"/>
+      <stop offset="1" stop-color="#140A45"/>
+    </linearGradient>
+    <radialGradient id="light" cx="420" cy="160" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.4"/>
+      <stop offset="0.25" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="150" y1="-210" x2="-300" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8CFFDD"/>
+      <stop offset="1" stop-color="#22C3EC"/>
+    </linearGradient>
+
+    <filter id="body-shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/>
+      <feOffset dy="10" result="shadow"/>
+      <feFlood flood-color="#000000" flood-opacity="0.3"/>
+      <feComposite in2="shadow" operator="in"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="key-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="20"/>
+      <feOffset dy="18" result="shadow"/>
+      <feFlood flood-color="#07021F" flood-opacity="0.5"/>
+      <feComposite in2="shadow" operator="in"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="bloom" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="48"/>
+    </filter>
+  </defs>
+
+  <use xlink:href="#body" fill="url(#background)" filter="url(#body-shadow)"/>
+  <use xlink:href="#body" fill="url(#light)"/>
+  <g clip-path="url(#inside)">
+    <use xlink:href="#key" transform="translate(587 407) scale(0.74)" fill="none" stroke="#3DF2D0" stroke-opacity="0.3" stroke-width="120" stroke-linecap="round" stroke-linejoin="round" filter="url(#bloom)"/>
+  </g>
+  <use xlink:href="#body" fill="none" stroke="url(#rim)" stroke-width="6" clip-path="url(#inside)"/>
+
+  <g transform="translate(587 407) scale(0.74)" fill="none" stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+    <circle r="165" stroke="#9FE7FF" stroke-opacity="0.2"/>
+    <use xlink:href="#key" stroke="url(#ink)" filter="url(#key-shadow)"/>
+  </g>
+</svg>

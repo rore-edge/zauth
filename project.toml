@@ -1,0 +1,16 @@
+[project]
+name = "zauth"
+version = "0.1.0"
+description = ""
+authors = []
+license = "MIT"
+exclude = ["assets/**"]
+# include = ["migrations/**", "app/**", "index.zu"]
+
+[dependencies]
+zug = { git = "https://github.com/zuri-lang/zug.git" }
+
+[bundle]
+name = "zAuth"
+identifier = "com.mcfriend99.zauth"
+icon = "assets/zauth.icns"

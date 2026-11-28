@@ -1,0 +1,101 @@
+import hash
+import convert
+import sql.model { Model, Definition }
+import validate
+
+const POWER = [1, 10, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8]
+
+class TOTP < Model {
+  var id: number
+  var secret: string
+  var nonce: string
+  var title: ?string
+  var step: number = 30
+  var digits: number = 6
+  var created_at
+  var updated_at
+
+  var _last_counter: number = 0
+
+  static define(model: Definition) {
+    model.timestamps()
+    model.validate('title', validate.nullable().string().max_length(200))
+    model.validate('secret', validate.string().required())
+    model.validate('nonce', validate.string().required())
+    model.validate('step', validate.nullable().integer())
+    model.validate('digits', validate.nullable().integer())
+  }
+
+  before_save(db) {
+    if self.title != nil {
+      self.title = self.title.trim()
+    }
+  }
+
+  /**
+   * @returns {TOTP}
+   */
+  static from_json(data: dict, index: ?int) {
+    if index == nil {
+      index = 0
+    }
+
+    var totp = TOTP()
+    totp.id = data.get('id', '0').to_number()
+    totp.secret = data.get('secret', nil)
+    totp.nonce = data.get('nonce', nil)
+    totp.step = data.get('step', '30').to_number()
+    totp.digits = data.get('digits', '6').to_number()
+    totp.title = data.get('title', nil)
+    return totp
+  }
+
+  /**
+   * @returns {string}
+   */
+  generate() {
+    var counter: number = time().floor() // self.step
+    self._last_counter = counter
+
+    var opt_hash: bytes = hash.hmac_sha1(
+      self.secret,
+      convert.decimal_to_bytes(counter, 8),
+      true,
+    )
+
+    var offset = opt_hash.last() & 0xF
+
+    var binary: int = ((opt_hash[offset] & 0x7F) << 24) |
+        ((opt_hash[offset + 1] & 0xFF) << 16) |
+        ((opt_hash[offset + 2] & 0xFf) << 8) |
+        (opt_hash[offset + 3] & 0xFF)
+
+    return (binary % POWER[self.digits]).to_string().lpad(self.digits, '0')
+  }
+
+  /**
+   * @returns {number}
+   */
+  expires_at() {
+    return self.step - (time().floor() % self.step)
+  }
+
+  /**
+   * @returns {bool}
+   */
+  should_regenerate() {
+    var counter: number = time().floor() // self.step
+    return self._last_counter != counter
+  }
+
+  @to_json() {
+    return {
+      id: self.id,
+      secret: self.secret,
+      nonce: self.nonce,
+      step: self.step,
+      digits: self.digits,
+      title: self.title,
+    }
+  }
+}

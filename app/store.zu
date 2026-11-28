@@ -1,0 +1,180 @@
+import os
+import sql
+import sql { Connection }
+import sql.migrate { Migrator }
+import .totp { TOTP }
+import .base32
+import hash
+import crypto
+import json
+import convert
+import base64
+
+const ROOT: string = os.home_dir()
+
+class Store {
+  var _db: Connection
+  var _vault_path: string
+  var _vault_data: dict = {}
+  var _authorized = false
+  var _encyption_key: string
+
+  init() {
+    if self._db == nil {
+      var store_location = os.join_paths(ROOT, '.zauth')
+      if !os.dir_exists(store_location) {
+        os.create_dir(store_location, nil, true)
+      }
+
+      self._vault_path = os.join_paths(store_location, 'vault.json')
+
+      self._db = sql.open({
+        driver: 'sqlite',
+        path: '${store_location}/store.zat',
+        journal_mode: 'wal',
+      })
+
+      self._init_vault_data()
+
+      Migrator(
+        self._db,
+        { directory: os.join_paths(os.dir_name(__root__), 'migrations') },
+      ).up()
+    }
+
+    return self._db
+  }
+
+  _init_vault_data() {
+    if self._vault_path {
+      var vault_file = file(self._vault_path)
+      if !vault_file.exists() {
+        file(self._vault_path, 'w').write('{}')
+      } else {
+        var vault_data = json.parse(self._vault_path)
+        if vault_data.contains('salt') and
+            vault_data.contains('verification_salt') {
+          self._vault_data = vault_data
+        }
+      }
+    }
+  }
+
+  /**
+   * @returns {bool}
+   */
+  save(secret: string, title: ?string) {
+    if self._authorized {
+      var encrypted_key = self._encyrpt(secret)
+
+      encrypted_key.extend({ title })
+
+      self.init().model(TOTP).create(encrypted_key)
+      return true
+    }
+
+    return false
+  }
+
+  delete(id: number) {
+    if self._authorized {
+      return self.init().model(TOTP).where({ id }).delete()
+    }
+
+    return 0
+  }
+
+  rename(id: number, name) {
+    if self._authorized {
+      return self.init().model(TOTP).where({ id }).update({ title: name })
+    }
+
+    return 0
+  }
+
+  load() {
+    if self._authorized {
+      return self.init().model(TOTP).all().map(@(totp: TOTP) {
+        totp.secret = self._decyrpt(totp.secret, totp.nonce)
+        return totp
+      })
+    }
+
+    return []
+  }
+
+  _encyrpt(secret: string) {
+    var nonce = crypto.random_bytes(12)
+    return {
+      secret: base64.encode(
+        crypto.aes_gcm.encrypt(
+          self._encyption_key,
+          nonce,
+          base32.decode(secret),
+        ),
+      ),
+      nonce: base64.encode(nonce),
+    }
+  }
+
+  _decyrpt(secret: string, nonce: string) {
+    return crypto.aes_gcm.decrypt(
+      self._encyption_key,
+      base64.decode(nonce),
+      base64.decode(secret),
+    )
+  }
+
+  register(password: string) {
+    self.init()
+
+    var salt = crypto.random_bytes(16)
+
+    var encryption_key = crypto.argon2.hash(password, salt, nil, true)
+
+    # Create verification salt
+    var verification_salt = hash.sha256(encryption_key)
+
+    self._vault_data = { salt: base64.encode(salt), verification_salt }
+
+    json.dump(self._vault_data, self._vault_path, true)
+
+    self._encyption_key = encryption_key
+    self._authorized = true
+  }
+
+  authorize(password: string) {
+    if !self._vault_data.is_empty() {
+      var encryption_key = crypto.argon2.hash(
+        password,
+        base64.decode(self._vault_data.salt),
+        nil,
+        true,
+      )
+
+      # Verify verification salt
+      if hash.sha256(encryption_key) != self._vault_data.verification_salt {
+        return false
+      }
+
+      self._encyption_key = encryption_key
+      self._authorized = true
+      return true
+    }
+
+    return false
+  }
+
+  is_registered() {
+    return !self._vault_data.is_empty()
+  }
+
+  is_authorized() {
+    return self._authorized and self._encyption_key
+  }
+}
+
+/**
+ * Exported {Store} instance
+ */
+var instance = Store()

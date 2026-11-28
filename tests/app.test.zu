@@ -1,0 +1,6 @@
+# Tests for the application's exports. `zuri test` runs every file
+# in this directory, each in a process of its own.
+
+import test { * }
+
+describe('zauth', @{})

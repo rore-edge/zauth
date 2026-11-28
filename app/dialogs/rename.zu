@@ -1,0 +1,98 @@
+import zug { * }
+import ..store
+
+class RenameDialog < StatefulWidget {
+  var id
+  var close
+
+  @new(id, close) {
+    self.id = id
+    self.close = close
+  }
+
+  create_state() {
+    return RenameDialogState()
+  }
+}
+
+class RenameDialogState < State {
+  var name
+  var error
+
+  init_state() {
+    self.name = TextController('')
+  }
+
+  dispose() {
+    self.name.dispose()
+  }
+
+  rename() {
+    var name = self.name.text().trim()
+    if name.is_empty() {
+      self.set_state(@{
+        self.error = 'New name cannot be empty'
+      })
+      return
+    }
+
+    if store.instance.rename(self.widget.id, name) == 0 {
+      self.set_state(@{
+        self.error = 'Failed to rename TOTP'
+      })
+      return
+    }
+
+    self.widget.close(name)
+  }
+
+  build(context) {
+    var close = self.widget.close
+
+    var buttons = Row(
+      [
+        Spacer(),
+        Button('Cancel', {
+          role: ButtonRole.CANCEL,
+          on_pressed: @{
+            close()
+          },
+        }),
+        Button('Rename', { role: ButtonRole.PRIMARY, on_pressed: self.rename }),
+      ],
+      { spacing: 8 },
+    )
+
+    return Box({
+      width: 280,
+      padding: EdgeInsets.all(20),
+      child: Column(
+        [
+          Text('Rename TOTP', {
+            style: TextStyle({ size: 18, weight: FontWeight.SEMIBOLD }),
+            align: TextAlign.CENTER,
+          }),
+          Box({ height: 8 }),
+          self.error
+              ? Padding(
+                  EdgeInsets.only({ bottom: 8 }),
+                  Text(self.error, {
+                    style: TextStyle({ color: Color.RED }),
+                    align: TextAlign.CENTER,
+                  }),
+                )
+              : Center(),
+          TextField({
+            placeholder: 'New Name...',
+            controller: self.name,
+            autofocus: true,
+            on_submitted: self.rename,
+          }),
+          Box({ height: 12 }),
+          buttons,
+        ],
+        { spacing: 6, align_items: AlignItems.STRETCH },
+      ),
+    })
+  }
+}

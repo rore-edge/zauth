@@ -1,0 +1,339 @@
+import zug { * }
+import .store
+import .dialogs.set_password { SetPasswordDialog }
+import os
+import .dialogs.login { LoginDialog }
+import .dialogs.new_totp { NewTOTPDialog }
+import .totp { TOTP }
+import math
+import .dialogs.rename { RenameDialog }
+
+const AVATAR_SIZE: int = 54
+const TIMER_SIZE: int = 9
+
+class Application < StatefulWidget {
+  create_state() {
+    return ApplicationState()
+  }
+}
+
+class ApplicationState < State {
+  var _accounts: list = []
+  var _authenticated = false
+  var _is_loading = false
+  var _elapsed_count: int = 0
+  var _hovered = nil
+  var _query: string = ''
+
+  init_state() {
+    store.instance.init()
+    run_in_background(self.wait_for_launch).then(@{
+      self.authenticate()
+    })
+
+    Timer.periodic(Duration.seconds(1), @(timer: Timer) {
+      self.set_state(@{
+        self._elapsed_count = timer.ticks
+      })
+    })
+  }
+
+  wait_for_launch() {
+    os.sleep(0.05)
+  }
+
+  load_totps() {
+    var accounts = store.instance.load()
+    self.set_state(@{
+      self._accounts = accounts
+    })
+  }
+
+  authenticate() {
+    if store.instance.is_registered() {
+      if !store.instance.is_authorized() {
+        show_dialog(nil, @(close) => LoginDialog(close)).then(@(done) {
+          if !done {
+            os.exit(0)
+          }
+
+          self.load_totps()
+          self.set_state(@{
+            self._authenticated = true
+          })
+        })
+      }
+    } else {
+      show_dialog(nil, @(close) => SetPasswordDialog(close)).then(@(done) {
+        if !done {
+          os.exit(0)
+        }
+
+        self.set_state(@{
+          self._authenticated = true
+        })
+      })
+    }
+  }
+
+  add_new_totp() {
+    show_dialog(nil, @(close) => NewTOTPDialog(close)).then(@(done) {
+      if done {
+        self.load_totps()
+      }
+    })
+  }
+
+  get_accounts() {}
+
+  _delete_account(id: number, name: string) {
+    show_alert(nil, {
+      title: 'Delete "${name}"?',
+      message: 'NOTE: This action cannot be undone.',
+      buttons: ['Cancel', 'Delete'],
+    }).then(@(answer) {
+      if answer.button == 1 {
+        if store.instance.delete(id) == 0 {
+          show_alert(nil, {
+            message: 'Failed to delete TOTP "${name}"',
+            style: AlertStyle.CRITICAL,
+          })
+        }
+      }
+    })
+  }
+
+  _draw_avatar(text: string) {
+    return Stack(
+      [
+        Canvas(@(painter, size) {
+          painter.fill_oval(
+            Rect(0, 0, AVATAR_SIZE, AVATAR_SIZE),
+            Color.system('accent'),
+          )
+        }, { height: AVATAR_SIZE, width: AVATAR_SIZE }),
+        Text(text, {
+          style: TextStyle({
+            size: (AVATAR_SIZE - 24) / text.length(),
+            weight: FontWeight.MEDIUM,
+            color: Color.WHITE,
+          }),
+        }),
+      ],
+      { alignment: Alignment.CENTER },
+    )
+  }
+
+  _draw_remaining_time(totp: TOTP) {
+    var clamped_time = 0.max(totp.expires_at().min(totp.step))
+    var elapsed_time = totp.step - clamped_time
+    var remaining_sweep = (elapsed_time / totp.step) * (2 * math.PI)
+
+    var top = -math.PI / 2
+
+    var start_angle = top + remaining_sweep
+    var end_angle = top + (2 * math.PI)
+
+    return Canvas(@(painter, size) {
+      painter.stroke_path(
+        Path().arc(Point(0, 0), TIMER_SIZE, start_angle, end_angle),
+        Paint({ color: Color.system('accent'), width: 4 }),
+      )
+    }, { height: TIMER_SIZE, width: TIMER_SIZE })
+  }
+
+  _build_totp_list(accounts: list) {
+    return ListView(
+      accounts.map(@(totp: TOTP, index: int) {
+        var title: string = totp.title == nil
+            ? '${index.to_string().lpad(2, "0")} - Untitled'
+            : totp.title
+
+        var generated_totp = totp.generate()
+
+        return PointerArea(
+          Box({
+            padding: EdgeInsets.all(10),
+            border: Border.all(0.5, Color.system('separator')),
+            child: Row(
+              [
+                self._draw_avatar(
+                  ''.join(title.split(' ').map(@(x) => x[0].upper()).take(2)),
+                ),
+                Expanded(
+                  Column(
+                    [
+                      Text(title.length() > 30 ? '${title[,30]}...' : title, {
+                        style: TextStyle({
+                          color: Color.system('secondary_label'),
+                        }),
+                      }),
+                      Text('${generated_totp[,3]} ${generated_totp[3,]}', {
+                        style: TextStyle({ weight: FontWeight.BOLD, size: 35 }),
+                      }),
+                    ],
+                    { align_items: AlignItems.START, justify: Justify.START },
+                  ),
+                ),
+                FitContent(
+                  Column(
+                    [
+                      self._draw_remaining_time(totp),
+                      Box({
+                        height: 14,
+                        width: 24,
+                        child: Center(
+                          Visibility(
+                            PointerArea(Icon('trash', { color: Color.RED }), {
+                              on_tap: @{
+                                self._delete_account(totp.id, totp.title)
+                              },
+                            }),
+                            { visible: self._hovered == totp },
+                          ),
+                        ),
+                      }),
+                    ],
+                    {
+                      align_items: AlignItems.CENTER,
+                      justify: Justify.CENTER,
+                      spacing: 14,
+                    },
+                  ),
+                ),
+              ],
+              {
+                align_items: AlignItems.CENTER,
+                justify: Justify.CENTER,
+                spacing: 8,
+              },
+            ),
+          }),
+          {
+            cursor: Cursor.POINTING_HAND,
+            on_hover: @(event) {
+              self.set_state(@{
+                self._hovered = totp
+              })
+            },
+            on_exit: @{
+              self.set_state(@{
+                self._hovered = nil
+              })
+            },
+            on_tap: @(event) {
+              Clipboard.write_text(generated_totp)
+            },
+            menu: [
+              MenuItem('Copy', {
+                on_selected: @{
+                  Clipboard.write_text(generated_totp)
+                },
+              }),
+              MenuItem.separator(),
+              MenuItem('Rename...', {
+                on_selected: @{
+                  show_dialog(nil, @(close) => RenameDialog(totp.id, close))
+                      .then(@(name) {
+                        if name {
+                          totp.title = name
+                        }
+                      })
+                },
+              }),
+              MenuItem('Move to Trash', {
+                on_selected: @{
+                  self._delete_account(totp.id, totp.title)
+                },
+              }),
+            ],
+          },
+        )
+      }),
+    )
+  }
+
+  build(context) {
+    var accounts = self._accounts.filter(
+      @(x: TOTP) => self._query
+          ? x.title.lower().contains(self._query.lower())
+          : true,
+    )
+
+    return Column([
+      Box({
+        padding: EdgeInsets.all(12),
+        border: Border.all(1, Color.system('separator')),
+        child: Row(
+          [
+            Box({
+              width: 180,
+              child: SearchField({
+                placeholder: 'Search',
+                autofocus: false,
+                on_changed: @(text) {
+                  self.set_state(@{
+                    self._query = text
+                  })
+                },
+              }),
+            }),
+            Button('+ New', { on_pressed: self.add_new_totp }),
+          ],
+          { justify: Justify.SPACE_BETWEEN },
+        ),
+      }),
+      Expanded(
+        self._is_loading
+            ? Center(Spinner())
+            : accounts.is_empty()
+            ? Center(
+                Padding(
+                  EdgeInsets.all(16),
+                  Column(
+                    [
+                      Text(
+                        self._query
+                            ? 'No tokens matching your query.'
+                            : 'No tokens added yet.',
+                        {
+                          style: TextStyle({
+                            size: 16,
+                            weight: FontWeight.BOLD,
+                          }),
+                        },
+                      ),
+                      Box({ height: 4 }),
+                      Text(
+                        'Click the "+ New" button above to add a new TOTP token',
+                        {
+                          style: TextStyle({
+                            color: Color.system('secondary_label'),
+                          }),
+                          align: TextAlign.CENTER,
+                        },
+                      ),
+                    ],
+                    { justify: Justify.CENTER },
+                  ),
+                ),
+              )
+            : self._build_totp_list(accounts),
+      ),
+    ])
+  }
+}
+
+def main() {
+  run_app(
+    App({
+      title: 'zAuth',
+      windows: [
+        Window('zAuth', Application(), {
+          size: Size(300, 520),
+          resizable: false,
+        }),
+      ],
+    }),
+  )
+}
